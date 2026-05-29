@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<!-- 
+========================================================================
+Project: Pascal's Principle Interactive 3D Simulation
+Description: สื่อการเรียนการสอนแบบโต้ตอบเรื่องกฎของปาสคาล (Pascal's Principle) 
+ประกอบด้วย:
+1. เนื้อหาทฤษฎี ประวัติการค้นพบ และการประยุกต์ใช้งาน
+2. แบบจำลอง 3 มิติ (Three.js) ที่ปรับค่าและแสดงผลแปรผันตามขนาดจริงแบบ Real-time
+3. โจทย์ปัญหาแบบโต้ตอบที่สามารถเปลี่ยนตัวเลขและคำนวณวิธีทำอัตโนมัติ (Interactive Word Problems)
+
+Technologies used: 
+- HTML5 & JavaScript (Vanilla)
+- Tailwind CSS (สำหรับการตกแต่งสไตล์และ Responsive)
+- Three.js (สำหรับสร้างและเรนเดอร์แบบจำลอง 3 มิติ)
+
+Developer Instructions (คำแนะนำสำหรับผู้พัฒนาต่อ): 
+- ข้อความทั้งหมดถูกควบคุมด้วยตัวแปร `dictionary` ในแท็ก <script> สามารถเพิ่มภาษาใหม่ได้ที่นั่น
+- โมเดล 3D ถูกสร้างจากรูปทรงพื้นฐาน (CylinderGeometry) รวมกันเป็นกลุ่ม (Group)
+- การปรับขนาดโมเดลและการคำนวณทั้งหมดอยู่ในฟังก์ชัน `updateSimulation()`, `calculateEx1()`, และ `calculateEx2()`
+========================================================================
+-->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pascal's Principle Interactive</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js for 3D Simulation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+        }
+        /* 3D Canvas Container */
+        #canvas-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-height: 400px;
+            border-radius: 1rem;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #e2e8f0, #cbd5e1);
+            cursor: grab;
+        }
+        #canvas-container:active { cursor: grabbing; }
+        
+        /* 3D Labels (ป้ายชื่อที่ลอยเหนือ 3D) */
+        .label-3d {
+            position: absolute;
+            pointer-events: none;
+            color: #1e293b;
+            font-weight: 700;
+            font-size: 1rem;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 2px solid #3b82f6;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+            transition: opacity 0.2s;
+        }
+        .force-label { border-color: #ef4444; color: #b91c1c; }
+        .area-label { border-color: #10b981; color: #047857; }
+        
+        /* Switch Language Toggle (ปุ่มเปลี่ยนภาษา) */
+        .toggle-checkbox:checked { right: 0; border-color: #3b82f6; }
+        .toggle-checkbox:checked + .toggle-label { background-color: #3b82f6; }
+        
+        /* Math fractions (การแสดงผลเศษส่วนให้ถูกต้องตามหลักคณิตศาสตร์) */
+        .fraction {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            vertical-align: middle;
+            margin: 0 0.2rem;
+        }
+        .fraction > span:first-child {
+            border-bottom: 2px solid currentColor; /* ใช้ currentColor เพื่อให้สีเส้นเปลี่ยนตามสีตัวอักษรอัตโนมัติ */
+            padding: 0 0.4rem;
+            width: 100%;
+            text-align: center;
+        }
+        .fraction > span:last-child {
+            padding: 0 0.4rem;
+        }
+        
+        /* Math block for solutions (บล็อกการแสดงสมการ) */
+        .math-step {
+            display: flex;
+            align-items: center;
+            justify-content: center; /* บังคับให้อยู่กึ่งกลางเสมอ */
+            gap: 0.5rem;
+            margin-bottom: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        /* Input styling */
+        .math-input {
+            width: 80px;
+            text-align: center;
+            border: 2px solid #cbd5e1;
+            border-radius: 0.375rem;
+            padding: 0.25rem;
+            font-family: inherit;
+            transition: all 0.2s;
+        }
+        .math-input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2); }
+
+        /* Inline Input for Word Problems (ช่องกรอกตัวเลขในโจทย์) */
+        .inline-input {
+            width: 75px;
+            text-align: center;
+            border: none;
+            border-bottom: 2px solid #3b82f6;
+            background-color: #eff6ff;
+            color: #1d4ed8;
+            font-weight: bold;
+            padding: 0.1rem;
+            margin: 0 0.25rem;
+            border-radius: 4px 4px 0 0;
+            transition: all 0.2s;
+        }
+        .inline-input:focus { outline: none; border-bottom: 2px solid #1e40af; background-color: #dbeafe; }
+        .inline-input.target-input { border-bottom-color: #10b981; background-color: #ecfdf5; color: #047857; }
+
+        /* Small number input for 3D simulation controls (ช่องกรอกตัวเลขใน 3D) */
+        .sim-num-input {
+            width: 65px;
+            background-color: #1f2937; /* bg-gray-800 */
+            color: #f8fafc;
+            border: 1px solid #4b5563;
+            border-radius: 4px;
+            text-align: center;
+            font-family: monospace;
+            padding: 2px 4px;
+        }
+        .sim-num-input:focus { outline: none; border-color: #60a5fa; }
+
+        /* Range Slider Styling */
+        input[type=range] { accent-color: #3b82f6; }
+        input[type=range].accent-green { accent-color: #10b981; }
+    </style>
+</head>
+<body class="antialiased pb-12">
+
+    <!-- Header & Language Toggle -->
+    <header class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
+            <h1 class="text-2xl font-bold text-blue-700 flex items-center gap-2">
+                <svg class="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                <span data-lang="app_title">Pascal's Principle</span>
+            </h1>
+            <div class="flex items-center gap-3 font-semibold text-sm">
+                <span id="lang-en" class="text-blue-600">EN</span>
+                <div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
+                    <input type="checkbox" name="toggle" id="lang-toggle" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 border-gray-300 appearance-none cursor-pointer z-10 transition-transform duration-200 ease-in-out"/>
+                    <label for="lang-toggle" class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"></label>
+                </div>
+                <span id="lang-th" class="text-gray-400">TH</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 mt-8 space-y-12">
+        
+        <!-- Section: Concept & History -->
+        <section class="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-gray-100">
+            <h2 class="text-xl md:text-2xl font-bold mb-4 text-gray-800 border-l-4 border-blue-500 pl-4" data-lang="concept_title">Concept & History</h2>
+            <div class="grid md:grid-cols-3 gap-6 items-center">
+                <div class="md:col-span-2 space-y-4 text-gray-600 leading-relaxed">
+                    <p data-lang="concept_p1">Discovered by the French mathematician and physicist <strong>Blaise Pascal</strong> around 1647-1648, Pascal's principle is a fundamental law of fluid mechanics.</p>
+                    <p data-lang="concept_p2" class="p-4 bg-blue-50 rounded-lg text-blue-900 border border-blue-100 font-medium text-lg">
+                        "A pressure change occurring anywhere in a confined incompressible fluid is transmitted throughout the fluid such that the same change occurs everywhere."
+                    </p>
+                    <p data-lang="concept_p3">This means if you apply force to one part of a trapped liquid, the pressure is perfectly transmitted to all other parts of the liquid and the container walls.</p>
+                </div>
+                <div class="text-center">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/7/79/Blaise_pascal.jpg" alt="Blaise Pascal" class="w-32 h-32 md:w-48 md:h-48 object-cover rounded-full mx-auto shadow-md grayscale hover:grayscale-0 transition duration-500">
+                    <p class="mt-2 text-sm text-gray-500 font-medium">Blaise Pascal</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section: Formulas & Definitions -->
+        <section class="bg-white p-6 md:p-8 rounded-2xl shadow-sm border border-gray-100">
+            <h2 class="text-xl md:text-2xl font-bold mb-6 text-gray-800 border-l-4 border-blue-500 pl-4" data-lang="formula_title">Formula & Definitions</h2>
+            <div class="grid md:grid-cols-2 gap-8 items-center">
+                <div class="text-center bg-gray-50 py-8 rounded-xl border border-gray-200 shadow-inner">
+                    <div class="text-2xl md:text-4xl font-bold text-gray-800 flex items-center justify-center gap-4">
+                        <span>P₁ = P₂</span>
+                        <span class="text-gray-400">→</span>
+                        <div class="fraction text-blue-700">
+                            <span>F₁</span>
+                            <span>A₁</span>
+                        </div>
+                        <span>=</span>
+                        <div class="fraction text-red-600">
+                            <span>F₂</span>
+                            <span>A₂</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="space-y-4 text-gray-700 text-sm md:text-base">
+                    <p><strong class="text-gray-900 inline-block w-8">P</strong> <span data-lang="def_p">= Pressure in the fluid (Pascal, Pa or N/m²)</span></p>
+                    <p><strong class="text-blue-700 inline-block w-8">F₁</strong> <span data-lang="def_f1">= Force applied to Cylinder 1 (Newton, N)</span></p>
+                    <p><strong class="text-blue-700 inline-block w-8">A₁</strong> <span data-lang="def_a1">= Cross-sectional area of Cylinder 1 (m²)</span></p>
+                    <p><strong class="text-red-600 inline-block w-8">F₂</strong> <span data-lang="def_f2">= Force exerted by Cylinder 2 (Newton, N)</span></p>
+                    <p><strong class="text-red-600 inline-block w-8">A₂</strong> <span data-lang="def_a2">= Cross-sectional area of Cylinder 2 (m²)</span></p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section: Applications -->
+        <section>
+            <h2 class="text-xl md:text-2xl font-bold mb-6 text-gray-800 border-l-4 border-blue-500 pl-4" data-lang="app_title">Pascal's Principle</h2>
+            <div class="grid md:grid-cols-3 gap-6">
+                <!-- App 1 -->
+                <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition">
+                    <div class="w-12 h-12 bg-blue-100 text-blue-600 rounded-lg flex items-center justify-center mb-4">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                    </div>
+                    <h3 class="font-bold text-gray-800 mb-2 text-lg" data-lang="app1_title">Hydraulic Jacks</h3>
+                    <p class="text-sm text-gray-600 leading-relaxed" data-lang="app1_desc">Uses a small force over a small area to generate a massive force over a larger area, easily lifting heavy vehicles.</p>
+                </div>
+                <!-- App 2 -->
+                <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition">
+                    <div class="w-12 h-12 bg-red-100 text-red-600 rounded-lg flex items-center justify-center mb-4">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    </div>
+                    <h3 class="font-bold text-gray-800 mb-2 text-lg" data-lang="app2_title">Vehicle Brakes</h3>
+                    <p class="text-sm text-gray-600 leading-relaxed" data-lang="app2_desc">Pressing the brake pedal pushes fluid through thin pipes to cylinders at the wheels, multiplying the force to stop the car.</p>
+                </div>
+                <!-- App 3 -->
+                <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition">
+                    <div class="w-12 h-12 bg-green-100 text-green-600 rounded-lg flex items-center justify-center mb-4">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                    </div>
+                    <h3 class="font-bold text-gray-800 mb-2 text-lg" data-lang="app3_title">Hydraulic Cylinders</h3>
+                    <p class="text-sm text-gray-600 leading-relaxed" data-lang="app3_desc">Found in excavators and heavy machinery, using pressurized fluid to push heavy metal arms with immense power.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section: 3D Simulation with Controls -->
+        <section class="bg-gray-800 p-3 md:p-5 rounded-2xl shadow-lg border border-gray-700 text-white">
+            <div class="flex justify-between items-end mb-4 px-2 pt-2">
+                <h2 class="text-xl md:text-2xl font-bold border-l-4 border-blue-400 pl-4" data-lang="sim_title">3D Interactive Hydraulic Simulation</h2>
+                <button id="reset-cam-btn" class="bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg shadow-sm transition flex items-center gap-2 text-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    <span data-lang="btn_reset">Reset View</span>
+                </button>
+            </div>
+            
+            <div class="grid lg:grid-cols-3 gap-5">
+                <!-- 3D Canvas -->
+                <div class="lg:col-span-2 relative h-[450px] md:h-[500px]">
+                    <div id="canvas-container" class="shadow-inner border border-gray-600">
+                        <!-- HTML Overlays for 3D Text -->
+                        <div id="label-f1" class="label-3d force-label" data-lang="label_f1_short">F₁</div>
+                        <div id="label-a1" class="label-3d area-label" data-lang="label_a1_short">A₁</div>
+                        <div id="label-f2" class="label-3d force-label" data-lang="label_f2_short">F₂</div>
+                        <div id="label-a2" class="label-3d area-label" data-lang="label_a2_short">A₂</div>
+                        
+                        <div class="absolute bottom-4 left-4 bg-black/70 text-white text-xs md:text-sm px-4 py-2 rounded-full pointer-events-none flex items-center gap-2 backdrop-blur-sm">
+                            <svg class="w-4 h-4 animate-spin-slow" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"></path></svg>
+                            <span data-lang="sim_hint">Drag to rotate, Scroll to zoom</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Simulation Controls & Calculation -->
+                <div class="bg-gray-900 rounded-xl p-5 border border-gray-700 flex flex-col justify-between">
+                    <div>
+                        <h3 class="font-bold text-lg mb-5 text-blue-400 flex items-center gap-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+                            <span data-lang="sim_control_title">Simulation Controls</span>
+                        </h3>
+                        
+                        <div class="space-y-6">
+                            <!-- F1 Control (มีช่องกรอกตัวเลข + แถบเลื่อน) -->
+                            <div>
+                                <div class="flex justify-between text-sm text-gray-300 mb-2 items-center">
+                                    <label>F₁ <span data-lang="sim_ctrl_f1">(Force 1)</span></label>
+                                    <div class="flex items-center gap-1">
+                                        <input type="number" id="sim-input-f1" value="200" min="10" max="1000" step="10" class="sim-num-input">
+                                        <span>N</span>
+                                    </div>
+                                </div>
+                                <input type="range" id="sim-range-f1" min="10" max="1000" step="10" value="200" class="w-full cursor-pointer">
+                            </div>
+                            
+                            <!-- A1 Control -->
+                            <div>
+                                <div class="flex justify-between text-sm text-gray-300 mb-2 items-center">
+                                    <label>A₁ <span data-lang="sim_ctrl_a1">(Area 1)</span></label>
+                                    <div class="flex items-center gap-1">
+                                        <input type="number" id="sim-input-a1" value="0.10" min="0.01" max="0.5" step="0.01" class="sim-num-input">
+                                        <span>m²</span>
+                                    </div>
+                                </div>
+                                <input type="range" id="sim-range-a1" min="0.01" max="0.5" step="0.01" value="0.10" class="w-full cursor-pointer">
+                            </div>
+                            
+                            <!-- A2 Control -->
+                            <div>
+                                <div class="flex justify-between text-sm text-gray-300 mb-2 items-center">
+                                    <label>A₂ <span data-lang="sim_ctrl_a2">(Area 2)</span></label>
+                                    <div class="flex items-center gap-1">
+                                        <input type="number" id="sim-input-a2" value="0.50" min="0.1" max="2.0" step="0.05" class="sim-num-input">
+                                        <span>m²</span>
+                                    </div>
+                                </div>
+                                <input type="range" id="sim-range-a2" min="0.1" max="2.0" step="0.05" value="0.50" class="w-full cursor-pointer">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Real-time calculation result -->
+                    <div class="mt-8 bg-gray-800 p-5 rounded-lg border border-gray-600 shadow-inner">
+                        <div class="text-xs text-gray-400 mb-3 uppercase tracking-wider font-semibold text-center" data-lang="sim_calc_title">Resulting Force (F₂)</div>
+                        <div class="font-mono text-base md:text-lg space-y-2 text-gray-200 flex flex-col items-center">
+                            <div class="math-step">
+                                <span>F₂ =</span>
+                                <div class="fraction">
+                                    <span><span id="sim-out-f1" class="text-blue-400 font-bold">200</span> × <span id="sim-out-a2" class="font-bold">0.5</span></span>
+                                    <span id="sim-out-a1" class="font-bold">0.1</span>
+                                </div>
+                            </div>
+                            <div class="text-center mt-3 w-full">
+                                <span class="text-2xl md:text-3xl font-bold text-red-400 border-b-2 border-red-500 pb-1">= <span id="sim-out-f2">1000</span> N</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section: Interactive Examples (WORD PROBLEMS) -->
+        <section class="bg-blue-50/50 p-6 md:p-8 rounded-2xl border border-blue-100 shadow-sm">
+            <h2 class="text-xl md:text-2xl font-bold mb-6 text-gray-800 border-l-4 border-blue-500 pl-4" data-lang="ex_title">Interactive Word Problems</h2>
+            
+            <div class="flex flex-col gap-8">
+                <!-- Example 1 -->
+                <div class="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden">
+                    <div class="bg-blue-600 text-white p-4 md:p-5 font-bold flex items-center gap-2 text-lg">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+                        <span data-lang="ex1_title">Example 1: Calculating the Lifting Force (F₂)</span>
+                    </div>
+                    <div class="p-6 md:p-8">
+                        <!-- Problem Text with inline inputs -->
+                        <div class="text-lg md:text-xl text-gray-700 leading-relaxed mb-8 bg-blue-50 p-5 md:p-6 rounded-lg border border-blue-100 shadow-inner">
+                            <span data-lang="ex1_q_1">If we apply a downward force of</span> 
+                            <input type="number" id="ex1-f1-inline" class="inline-input" value="100" min="10" step="10"> 
+                            <span data-lang="ex1_q_2">N on Cylinder 1 which has a cross-sectional area of</span> 
+                            <input type="number" id="ex1-a1-inline" class="inline-input" value="0.01" min="0.01" step="0.01"> 
+                            <span data-lang="ex1_q_3">m², what will be the resulting lifting force (F₂) on Cylinder 2 if its area is</span> 
+                            <input type="number" id="ex1-a2-inline" class="inline-input" value="0.5" min="0.1" step="0.1"> 
+                            <span data-lang="ex1_q_4">m²?</span>
+                        </div>
+                        
+                        <!-- Range sliders for easy mobile editing -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 px-2 bg-gray-50 p-4 rounded-xl border border-gray-100">
+                            <div>
+                                <label class="text-sm font-semibold text-gray-600 block mb-2">Adjust Force 1 (N)</label>
+                                <input type="range" id="ex1-f1-range" min="10" max="1000" step="10" value="100" class="w-full">
+                            </div>
+                            <div>
+                                <label class="text-sm font-semibold text-gray-600 block mb-2">Adjust Area 1 (m²)</label>
+                                <input type="range" id="ex1-a1-range" min="0.01" max="1" step="0.01" value="0.01" class="w-full">
+                            </div>
+                            <div>
+                                <label class="text-sm font-semibold text-gray-600 block mb-2">Adjust Area 2 (m²)</label>
+                                <input type="range" id="ex1-a2-range" min="0.1" max="5" step="0.1" value="0.5" class="w-full">
+                            </div>
+                        </div>
+
+                        <!-- Solution (จัดกึ่งกลางและปรับตัวอักษรให้อ่านง่าย) -->
+                        <div class="bg-gray-50 p-6 md:p-8 rounded-xl border border-gray-200 shadow-inner flex flex-col items-center text-center">
+                            <div class="font-bold text-gray-800 mb-6 border-b-2 border-blue-200 pb-2 text-xl w-full" data-lang="solution">Solution Steps:</div>
+                            <div class="font-mono text-base md:text-lg text-gray-800 space-y-6 w-fit mx-auto">
+                                <div class="math-step">
+                                    <span class="font-semibold text-gray-500 mr-2" data-lang="sol_formula">Formula:</span>
+                                    <div class="fraction"><span>F₁</span><span>A₁</span></div> <span>=</span> <div class="fraction"><span>F₂</span><span>A₂</span></div>
+                                </div>
+                                <div class="math-step">
+                                    <span class="font-semibold text-gray-500 mr-2" data-lang="sol_rearrange">Rearrange:</span>
+                                    <span>F₂ =</span> <div class="fraction"><span>F₁ × A₂</span><span>A₁</span></div>
+                                </div>
+                                <div class="math-step">
+                                    <span class="font-semibold text-gray-500 mr-2" data-lang="sol_sub">Substitute:</span>
+                                    <span>F₂ =</span>
+                                    <div class="fraction">
+                                        <span><span id="out1-f1" class="text-blue-600 font-bold">100</span> × <span id="out1-a2" class="font-bold">0.5</span></span>
+                                        <span id="out1-a1" class="font-bold">0.01</span>
+                                    </div>
+                                </div>
+                                <div class="math-step mt-6 bg-white p-4 rounded-lg border border-blue-100 inline-flex shadow-sm">
+                                    <span class="font-semibold text-gray-600 mr-3" data-lang="sol_ans">Answer:</span>
+                                    <span>F₂ = <span id="out1-f2" class="text-red-600 font-bold text-2xl px-2">5000</span> N</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Example 2 -->
+                <div class="bg-white rounded-xl shadow-md border border-gray-200 overflow-hidden">
+                    <div class="bg-green-600 text-white p-4 md:p-5 font-bold flex items-center gap-2 text-lg">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+                        <span data-lang="ex2_title">Example 2: Calculating Area 2 (A₂)</span>
+                    </div>
+                    <div class="p-6 md:p-8">
+                        <!-- Problem Text with inline inputs -->
+                        <div class="text-lg md:text-xl text-gray-700 leading-relaxed mb-8 bg-green-50 p-5 md:p-6 rounded-lg border border-green-100 shadow-inner">
+                            <span data-lang="ex2_q_1">To achieve a target lifting force of</span> 
+                            <input type="number" id="ex2-f2-inline" class="inline-input target-input" value="10000" min="1000" step="1000"> 
+                            <span data-lang="ex2_q_2">N on Cylinder 2, while applying only</span> 
+                            <input type="number" id="ex2-f1-inline" class="inline-input" value="200" min="10" step="10"> 
+                            <span data-lang="ex2_q_3">N of force on Cylinder 1 (which has an area of</span> 
+                            <input type="number" id="ex2-a1-inline" class="inline-input" value="0.05" min="0.01" step="0.01"> 
+                            <span data-lang="ex2_q_4">m²), how large must the area (A₂) of Cylinder 2 be?</span>
+                        </div>
+                        
+                        <!-- Range sliders -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 px-2 bg-gray-50 p-4 rounded-xl border border-gray-100">
+                            <div>
+                                <label class="text-sm font-semibold text-gray-600 block mb-2">Target Force 2 (N)</label>
+                                <input type="range" id="ex2-f2-range" min="1000" max="50000" step="1000" value="10000" class="w-full accent-green">
+                            </div>
+                            <div>
+                                <label class="text-sm font-semibold text-gray-600 block mb-2">Adjust Force 1 (N)</label>
+                                <input type="range" id="ex2-f1-range" min="10" max="2000" step="10" value="200" class="w-full">
+                            </div>
+                            <div>
+                                <label class="text-sm font-semibold text-gray-600 block mb-2">Adjust Area 1 (m²)</label>
+                                <input type="range" id="ex2-a1-range" min="0.01" max="1" step="0.01" value="0.05" class="w-full">
+                            </div>
+                        </div>
+
+                        <!-- Solution (จัดกึ่งกลางและปรับตัวอักษรให้อ่านง่าย) -->
+                        <div class="bg-gray-50 p-6 md:p-8 rounded-xl border border-gray-200 shadow-inner flex flex-col items-center text-center">
+                            <div class="font-bold text-gray-800 mb-6 border-b-2 border-green-200 pb-2 text-xl w-full" data-lang="solution">Solution Steps:</div>
+                            <div class="font-mono text-base md:text-lg text-gray-800 space-y-6 w-fit mx-auto">
+                                <div class="math-step">
+                                    <span class="font-semibold text-gray-500 mr-2" data-lang="sol_formula">Formula:</span>
+                                    <div class="fraction"><span>F₁</span><span>A₁</span></div> <span>=</span> <div class="fraction"><span>F₂</span><span>A₂</span></div>
+                                </div>
+                                <div class="math-step">
+                                    <span class="font-semibold text-gray-500 mr-2" data-lang="sol_rearrange2">Rearrange:</span>
+                                    <span>A₂ =</span> <div class="fraction"><span>F₂ × A₁</span><span>F₁</span></div>
+                                </div>
+                                <div class="math-step">
+                                    <span class="font-semibold text-gray-500 mr-2" data-lang="sol_sub">Substitute:</span>
+                                    <span>A₂ =</span>
+                                    <div class="fraction">
+                                        <span><span id="out2-f2" class="font-bold text-green-700">10000</span> × <span id="out2-a1" class="font-bold">0.05</span></span>
+                                        <span id="out2-f1" class="text-blue-600 font-bold">200</span>
+                                    </div>
+                                </div>
+                                <div class="math-step mt-6 bg-white p-4 rounded-lg border border-green-100 inline-flex shadow-sm">
+                                    <span class="font-semibold text-gray-600 mr-3" data-lang="sol_ans">Answer:</span>
+                                    <span>A₂ = <span id="out2-a2" class="text-green-600 font-bold text-2xl px-2">2.50</span> m²</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="mt-16 bg-white border-t border-gray-200 py-8 text-center text-gray-500 text-sm">
+        <p class="font-medium">Credit: <a href="https://OpenSimLab.org" target="_blank" class="text-blue-600 hover:underline">OpenSimLab.org</a></p>
+        <p class="mt-1">Coded by <span class="font-semibold text-gray-700">Gemini</span></p>
+    </footer>
+
+    <!-- Application Logic (Scripts) -->
+    <script>
+        // =====================================================================
+        // 1. ระบบภาษา (Bilingual Dictionary System)
+        // เก็บข้อความทั้งภาษาอังกฤษและภาษาไทยสำหรับการสลับภาษาแบบเรียลไทม์
+        // =====================================================================
+        const dictionary = {
+            en: {
+                app_title: "Pascal's Principle",
+                concept_title: "Concept & History",
+                concept_p1: "Discovered by the French mathematician and physicist <strong>Blaise Pascal</strong> around 1647-1648, Pascal's principle is a fundamental law of fluid mechanics.",
+                concept_p2: "\"A pressure change occurring anywhere in a confined incompressible fluid is transmitted throughout the fluid such that the same change occurs everywhere.\"",
+                concept_p3: "This means if you apply force to one part of a trapped liquid, the pressure is perfectly transmitted to all other parts of the liquid and the container walls.",
+                formula_title: "Formula & Definitions",
+                def_p: "= Pressure in the fluid (Pascal, Pa or N/m²)",
+                def_f1: "= Force applied to Cylinder 1 (Newton, N)",
+                def_a1: "= Cross-sectional area of Cylinder 1 (m²)",
+                def_f2: "= Force exerted by Cylinder 2 (Newton, N)",
+                def_a2: "= Cross-sectional area of Cylinder 2 (m²)",
+                app_title: "Pascal's Principle",
+                app1_title: "Hydraulic Jacks",
+                app1_desc: "Uses a small force over a small area to generate a massive force over a larger area, easily lifting heavy vehicles.",
+                app2_title: "Vehicle Brakes",
+                app2_desc: "Pressing the brake pedal pushes fluid through thin pipes to cylinders at the wheels, multiplying the force to stop the car.",
+                app3_title: "Hydraulic Cylinders",
+                app3_desc: "Found in excavators and heavy machinery, using pressurized fluid to push heavy metal arms with immense power.",
+                
+                sim_title: "3D Interactive Hydraulic Simulation",
+                btn_reset: "Reset View",
+                label_f1_short: "F₁", label_a1_short: "A₁", label_f2_short: "F₂", label_a2_short: "A₂",
+                sim_hint: "Drag to rotate, Scroll to zoom",
+                sim_control_title: "Simulation Controls",
+                sim_ctrl_f1: "(Force 1)", sim_ctrl_a1: "(Area 1)", sim_ctrl_a2: "(Area 2)",
+                sim_calc_title: "Resulting Force (F₂)",
+                
+                ex_title: "Interactive Word Problems",
+                ex1_title: "Example 1: Calculating the Lifting Force (F₂)",
+                ex1_q_1: "If we apply a downward force of",
+                ex1_q_2: "N on Cylinder 1 which has a cross-sectional area of",
+                ex1_q_3: "m², what will be the resulting lifting force (F₂) on Cylinder 2 if its area is",
+                ex1_q_4: "m²?",
+                
+                ex2_title: "Example 2: Calculating Area 2 (A₂)",
+                ex2_q_1: "To achieve a target lifting force of",
+                ex2_q_2: "N on Cylinder 2, while applying only",
+                ex2_q_3: "N of force on Cylinder 1 (which has an area of",
+                ex2_q_4: "m²), how large must the area (A₂) of Cylinder 2 be?",
+                
+                solution: "Solution Steps:",
+                sol_formula: "Formula:",
+                sol_rearrange: "Rearrange for F₂:",
+                sol_rearrange2: "Rearrange for A₂:",
+                sol_sub: "Substitute:",
+                sol_ans: "Answer:"
+            },
+            th: {
+                app_title: "กฎของปาสคาล (Pascal's Principle)",
+                concept_title: "ประวัติและแนวคิด",
+                concept_p1: "ค้นพบโดย <strong>เบลส ปาสคาล (Blaise Pascal)</strong> นักคณิตศาสตร์และนักฟิสิกส์ชาวฝรั่งเศส ในช่วงปี ค.ศ. 1647-1648 กฎของปาสคาลเป็นกฎพื้นฐานที่สำคัญในกลศาสตร์ของไหล",
+                concept_p2: "\"เมื่อเพิ่มความดันให้กับของไหลที่อยู่นิ่งในภาชนะปิด ความดันที่เพิ่มขึ้นจะถูกถ่ายทอดไปยังทุกๆ จุดในของไหลและผนังภาชนะนั้นเท่าๆ กันเสมอ\"",
+                concept_p3: "นั่นหมายความว่า หากเราออกแรงกระทำต่อของเหลวที่ถูกกักไว้ในกระบอกสูบด้านหนึ่ง ความดันที่เกิดขึ้นจะส่งผ่านของเหลวไปสร้างแรงกระทำต่อกระบอกสูบอีกด้านหนึ่งอย่างสมบูรณ์",
+                formula_title: "สูตรการคำนวณและนิยามตัวแปร",
+                def_p: "= ความดันภายในของไหล (ปาสคาล, Pa หรือ นิวตัน/ตร.ม.)",
+                def_f1: "= แรงที่กระทำต่อกระบอกสูบที่ 1 (นิวตัน, N)",
+                def_a1: "= พื้นที่หน้าตัดของกระบอกสูบที่ 1 (ตารางเมตร, m²)",
+                def_f2: "= แรงที่เกิดขึ้นที่กระบอกสูบที่ 2 (นิวตัน, N)",
+                def_a2: "= พื้นที่หน้าตัดของกระบอกสูบที่ 2 (ตารางเมตร, m²)",
+                app_title: "กฎของปาสคาล (Pascal's Principle)",
+                app1_title: "แม่แรงไฮดรอลิก",
+                app1_desc: "ใช้แรงเพียงเล็กน้อยในพื้นที่หน้าตัดเล็ก เพื่อสร้างแรงมหาศาลในพื้นที่หน้าตัดใหญ่ ทำให้สามารถยกรถยนต์หนักๆ ได้สบาย",
+                app2_title: "ระบบเบรกไฮดรอลิกในรถยนต์",
+                app2_desc: "การเหยียบเบรกจะดันน้ำมันเบรกไปตามท่อเพื่อขยายกระบอกสูบที่ล้อ ช่วยทวีคูณแรงในการหยุดรถ",
+                app3_title: "กระบอกสูบไฮดรอลิก",
+                app3_desc: "พบในเครื่องจักรกลหนัก เช่น รถแบ็คโฮ รถตัก โดยใช้ของเหลวอัดความดันเพื่อขยับแขนกลขนาดใหญ่ที่มีน้ำหนักมาก",
+                
+                sim_title: "แบบจำลองการทำงานไฮดรอลิกอย่างง่าย (3D)",
+                btn_reset: "รีเซ็ตมุมมอง",
+                label_f1_short: "F₁", label_a1_short: "A₁", label_f2_short: "F₂", label_a2_short: "A₂",
+                sim_hint: "คลิกลากเพื่อหมุน, เลื่อนลูกกลิ้งเพื่อซูม",
+                sim_control_title: "แผงควบคุมแบบจำลอง",
+                sim_ctrl_f1: "(แรงกระทำที่ 1)", sim_ctrl_a1: "(พื้นที่ 1)", sim_ctrl_a2: "(พื้นที่ 2)",
+                sim_calc_title: "แรงยกที่เกิดขึ้น (F₂)",
+
+                ex_title: "โจทย์ปัญหาแบบโต้ตอบ (แก้ไขตัวเลขได้)",
+                ex1_title: "ตัวอย่างที่ 1: การหาค่าแรงยก (F₂)",
+                ex1_q_1: "หากเราออกแรงกด",
+                ex1_q_2: "นิวตัน (N) ลงบนกระบอกสูบที่ 1 ซึ่งมีพื้นที่หน้าตัด",
+                ex1_q_3: "ตารางเมตร (m²) จะเกิดแรงยก (F₂) เท่าใดบนกระบอกสูบที่ 2 ซึ่งมีพื้นที่หน้าตัด",
+                ex1_q_4: "ตารางเมตร (m²) ?",
+                
+                ex2_title: "ตัวอย่างที่ 2: การหาพื้นที่หน้าตัด (A₂)",
+                ex2_q_1: "หากต้องการสร้างแรงยกเป้าหมาย",
+                ex2_q_2: "นิวตัน (N) บนกระบอกสูบที่ 2 โดยการออกแรงกดเพียง",
+                ex2_q_3: "นิวตัน (N) บนกระบอกสูบที่ 1 ที่มีพื้นที่หน้าตัด",
+                ex2_q_4: "ตารางเมตร (m²) กระบอกสูบที่ 2 จะต้องมีพื้นที่หน้าตัด (A₂) เท่าใด ?",
+                
+                solution: "วิธีทำอย่างละเอียด:",
+                sol_formula: "จากสูตร:",
+                sol_rearrange: "ย้ายข้างสมการหา F₂:",
+                sol_rearrange2: "ย้ายข้างสมการหา A₂:",
+                sol_sub: "แทนค่า:",
+                sol_ans: "คำตอบ:"
+            }
+        };
+
+        // ฟังก์ชันอัปเดตภาษา (UI Language Toggle)
+        let currentLang = 'en';
+        const toggleInput = document.getElementById('lang-toggle');
+
+        function updateLanguage() {
+            currentLang = toggleInput.checked ? 'th' : 'en';
+            document.getElementById('lang-en').className = currentLang === 'en' ? 'text-blue-600 font-bold' : 'text-gray-400';
+            document.getElementById('lang-th').className = currentLang === 'th' ? 'text-blue-600 font-bold' : 'text-gray-400';
+            
+            // แทนที่ข้อความทั้งหมดที่มี data-lang attribute
+            document.querySelectorAll('[data-lang]').forEach(el => {
+                const key = el.getAttribute('data-lang');
+                if (dictionary[currentLang][key]) el.innerHTML = dictionary[currentLang][key];
+            });
+        }
+        toggleInput.addEventListener('change', updateLanguage);
+
+        // =====================================================================
+        // 2. ระบบคำนวณและควบคุม (Interactive Logic & Calculators)
+        // ผูกการทำงานระหว่างช่องกรอกตัวเลข (Number Input) และแถบเลื่อน (Slider) ให้เชื่อมถึงกัน
+        // =====================================================================
+        
+        // ฟังก์ชันผูกข้อมูล (Two-way binding)
+        function bindInputs(inputId, rangeId, calcCallback) {
+            const input = document.getElementById(inputId);
+            const range = document.getElementById(rangeId);
+            input.addEventListener('input', () => { range.value = input.value; calcCallback(); });
+            range.addEventListener('input', () => { input.value = range.value; calcCallback(); });
+        }
+
+        // คำนวณตัวอย่างที่ 1 (หา F2)
+        function calculateEx1() {
+            const f1 = parseFloat(document.getElementById('ex1-f1-inline').value) || 0;
+            const a1 = parseFloat(document.getElementById('ex1-a1-inline').value) || 0.001; // ป้องกันหารด้วย 0
+            const a2 = parseFloat(document.getElementById('ex1-a2-inline').value) || 0;
+            const f2 = (f1 * a2) / a1;
+            
+            document.getElementById('out1-f1').innerText = f1;
+            document.getElementById('out1-a1').innerText = a1;
+            document.getElementById('out1-a2').innerText = a2;
+            document.getElementById('out1-f2').innerText = f2.toLocaleString(undefined, {maximumFractionDigits: 2});
+        }
+        bindInputs('ex1-f1-inline', 'ex1-f1-range', calculateEx1);
+        bindInputs('ex1-a1-inline', 'ex1-a1-range', calculateEx1);
+        bindInputs('ex1-a2-inline', 'ex1-a2-range', calculateEx1);
+        calculateEx1();
+
+        // คำนวณตัวอย่างที่ 2 (หา A2)
+        function calculateEx2() {
+            const f1 = parseFloat(document.getElementById('ex2-f1-inline').value) || 0;
+            const a1 = parseFloat(document.getElementById('ex2-a1-inline').value) || 0;
+            const f2 = parseFloat(document.getElementById('ex2-f2-inline').value) || 0;
+            
+            let a2 = 0; if (f1 > 0) a2 = (f2 * a1) / f1;
+            
+            document.getElementById('out2-f1').innerText = f1;
+            document.getElementById('out2-a1').innerText = a1;
+            document.getElementById('out2-f2').innerText = f2;
+            document.getElementById('out2-a2').innerText = a2.toLocaleString(undefined, {maximumFractionDigits: 4});
+        }
+        bindInputs('ex2-f1-inline', 'ex2-f1-range', calculateEx2);
+        bindInputs('ex2-a1-inline', 'ex2-a1-range', calculateEx2);
+        bindInputs('ex2-f2-inline', 'ex2-f2-range', calculateEx2);
+        calculateEx2();
+
+
+        // =====================================================================
+        // 3. ระบบแสดงผลแบบจำลอง 3 มิติ (Dynamic Three.js 3D Simulation)
+        // สร้างฉาก จัดแสง สร้างกระบอกสูบแก้วโปร่งแสง และจัดการการย่อขยายตามการตั้งค่าของผู้ใช้
+        // =====================================================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = null; 
+        
+        // ตั้งค่ากล้อง (Camera)
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.set(0, 15, 25); 
+
+        // ตัวเรนเดอร์ภาพ (Renderer) รองรับเงาและแสง
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // ระบบควบคุมการหมุนด้วยเมาส์ (OrbitControls)
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 + 0.1; // ไม่ให้มุดใต้ดิน
+        controls.minDistance = 5;
+        controls.maxDistance = 40;
+
+        document.getElementById('reset-cam-btn').addEventListener('click', () => {
+            camera.position.set(0, 15, 25);
+            controls.target.set(0, 3, 0);
+        });
+
+        // แสงสว่าง (Lighting)
+        scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+        dirLight.position.set(10, 20, 15);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+        scene.add(new THREE.DirectionalLight(0xffffff, 0.3).position.set(-10, 10, -10));
+
+        // วัสดุพื้นผิว (Materials) สำหรับแก้ว, ของเหลว, เหล็ก
+        const glassMat = new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0, metalness: 0.3, roughness: 0.1, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false
+        });
+        const fluidMat = new THREE.MeshStandardMaterial({
+            color: 0x2563eb, metalness: 0.2, roughness: 0.2, transparent: true, opacity: 0.9, side: THREE.DoubleSide
+        });
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.4 });
+        const rodMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.8, roughness: 0.2 });
+
+        // ค่าคงที่ขนาดรูปทรงพื้นฐาน
+        const baseH1 = 7, baseH2 = 7;
+        const distCenter = 9;
+        
+        // แผ่นพื้น (Ground Plane)
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 }));
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.1;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // โครงสร้างเรขาคณิต (Geometries) โดยกำหนดรัศมีเป็น 1 เพื่อนำไปคูณสเกล (Scale) ในภายหลัง
+        const cylGeo = new THREE.CylinderGeometry(1, 1, baseH1, 32, 1, false);
+        const pipeGeo = new THREE.CylinderGeometry(0.8, 0.8, distCenter, 32, 1, false);
+        const fluidGeo = new THREE.CylinderGeometry(0.95, 0.95, baseH1, 32);
+        const fluidPipeGeo = new THREE.CylinderGeometry(0.7, 0.7, distCenter, 32);
+        const pistonGeo = new THREE.CylinderGeometry(0.98, 0.98, 0.5, 32);
+
+        // กลุ่มกระบอกสูบที่ 1 (Cylinder 1 Group)
+        const cyl1Group = new THREE.Group();
+        cyl1Group.position.set(-distCenter/2, 0, 0);
+        scene.add(cyl1Group);
+        
+        const cyl1 = new THREE.Mesh(cylGeo, glassMat); cyl1.position.y = baseH1/2; cyl1.castShadow = true; cyl1.receiveShadow = true;
+        const fluid1 = new THREE.Mesh(fluidGeo, fluidMat); fluid1.position.y = baseH1/2; fluid1.castShadow = true;
+        const piston1 = new THREE.Mesh(pistonGeo, metalMat); piston1.castShadow = true;
+        cyl1Group.add(cyl1, fluid1, piston1);
+        
+        // กลุ่มกระบอกสูบที่ 2 (Cylinder 2 Group)
+        const cyl2Group = new THREE.Group();
+        cyl2Group.position.set(distCenter/2, 0, 0);
+        scene.add(cyl2Group);
+        
+        const cyl2 = new THREE.Mesh(cylGeo, glassMat); cyl2.position.y = baseH2/2; cyl2.castShadow = true; cyl2.receiveShadow = true;
+        const fluid2 = new THREE.Mesh(fluidGeo, fluidMat); fluid2.position.y = baseH2/2; fluid2.castShadow = true;
+        const piston2 = new THREE.Mesh(pistonGeo, metalMat); piston2.castShadow = true;
+        cyl2Group.add(cyl2, fluid2, piston2);
+
+        // แกนก้านสูบ (Rods) แยกออกจากกลุ่มเพื่อไม่ให้ถูกย่อขยายตามรัศมีกระบอก
+        const rod1 = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 3, 16), rodMat); rod1.castShadow = true; scene.add(rod1);
+        const rod2 = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 4, 16), rodMat); rod2.castShadow = true; scene.add(rod2);
+
+        // ท่อเชื่อมตรงกลาง (Pipe)
+        const pipe = new THREE.Mesh(pipeGeo, glassMat); pipe.rotation.z = Math.PI/2; pipe.position.y = 0.8; pipe.castShadow = true; scene.add(pipe);
+        const fluidPipe = new THREE.Mesh(fluidPipeGeo, fluidMat); fluidPipe.rotation.z = Math.PI/2; fluidPipe.position.y = 0.8; scene.add(fluidPipe);
+
+        // ลูกศรแสดงแรงกระทำ (Force Arrows)
+        const arrow1 = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0,0,0), 2, 0xef4444, 0.8, 0.5); scene.add(arrow1);
+        const arrow2 = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0,0,0), 2, 0x10b981, 0.8, 0.5); scene.add(arrow2);
+
+        // ป้ายชื่อ (HTML Overlays)
+        const lblF1 = document.getElementById('label-f1');
+        const lblA1 = document.getElementById('label-a1');
+        const lblF2 = document.getElementById('label-f2');
+        const lblA2 = document.getElementById('label-a2');
+        
+        let visualRadius1 = 1, visualRadius2 = 1, hLevel1 = 4.5, hLevel2 = 3.5;
+
+        // ฟังก์ชันอัปเดตโมเดล 3D ให้แปรผันตามตัวเลขที่ผู้ใช้กรอก (Dynamic 3D Scaling)
+        function updateSimulation() {
+            // อ่านค่าจากกล่อง Input แทนที่จะอ่านจาก range อย่างเดียว
+            const f1 = parseFloat(document.getElementById('sim-input-f1').value) || 0;
+            const a1 = parseFloat(document.getElementById('sim-input-a1').value) || 0.01;
+            const a2 = parseFloat(document.getElementById('sim-input-a2').value) || 0.1;
+            
+            // คำนวณหา F2
+            const f2 = (f1 * a2) / a1;
+            
+            // อัปเดตผลลัพธ์ใน UI
+            document.getElementById('sim-out-f1').innerText = f1;
+            document.getElementById('sim-out-a1').innerText = a1;
+            document.getElementById('sim-out-a2').innerText = a2;
+            document.getElementById('sim-out-f2').innerText = f2.toLocaleString(undefined, {maximumFractionDigits: 1});
+
+            // ปรับขนาด 3D ตามสัดส่วนของ Area (รัศมีแปรผันตามรากที่ 2 ของพื้นที่)
+            const scaleFactor = 3; 
+            visualRadius1 = Math.sqrt(a1) * scaleFactor;
+            visualRadius2 = Math.sqrt(a2) * scaleFactor;
+
+            // สเกลกลุ่มกระบอกสูบแกน X และ Z (ส่วนความสูงแกน Y คงที่)
+            cyl1Group.scale.set(visualRadius1, 1, visualRadius1);
+            cyl2Group.scale.set(visualRadius2, 1, visualRadius2);
+            
+            // จำลองระดับน้ำไฮดรอลิกและตำแหน่งลูกสูบ
+            fluid1.scale.set(1, hLevel1 / baseH1, 1);
+            fluid1.position.y = hLevel1 / 2;
+            piston1.position.y = hLevel1 + 0.25;
+            
+            fluid2.scale.set(1, hLevel2 / baseH2, 1);
+            fluid2.position.y = hLevel2 / 2;
+            piston2.position.y = hLevel2 + 0.25;
+
+            // กำหนดตำแหน่งแกนก้านสูบให้สัมพันธ์กับลูกสูบ
+            const p1Top = hLevel1 + 0.5;
+            const p2Top = hLevel2 + 0.5;
+            rod1.position.set(-distCenter/2, p1Top + 1.5, 0);
+            rod2.position.set(distCenter/2, p2Top + 2, 0);
+
+            // ปรับความยาวลูกศรตามขนาดของแรงกระทำ (Force)
+            const arrLen1 = Math.max(1.5, Math.min(4, f1 / 200));
+            const arrLen2 = Math.max(1.5, Math.min(6, f2 / 1000));
+            
+            arrow1.setLength(arrLen1, 0.8, 0.5);
+            arrow1.position.set(-distCenter/2, p1Top + 3 + arrLen1, 0);
+            
+            arrow2.setLength(arrLen2, 0.8, 0.5);
+            arrow2.position.set(distCenter/2, p2Top + 4, 0);
+        }
+
+        // ผูกอินพุตจำลองเข้าด้วยกัน (ให้ช่องพิมพ์และสไลเดอร์อัปเดตพร้อมกัน)
+        bindInputs('sim-input-f1', 'sim-range-f1', updateSimulation);
+        bindInputs('sim-input-a1', 'sim-range-a1', updateSimulation);
+        bindInputs('sim-input-a2', 'sim-range-a2', updateSimulation);
+        
+        updateSimulation(); // สั่งรันอัปเดตโมเดลครั้งแรก
+
+        // ฟังก์ชันติดตามตำแหน่งกล้อง 3D เพื่อติดป้ายชื่อ (Label Mapping to 2D Screen)
+        function updateLabels() {
+            const widthHalf = container.clientWidth / 2;
+            const heightHalf = container.clientHeight / 2;
+
+            function mapPos(vector3, element) {
+                const pos = vector3.clone().project(camera);
+                if(pos.z > 1) { element.style.opacity = '0'; return; } // ซ่อนป้ายเมื่ออยู่หลังกล้อง
+                element.style.opacity = '1';
+                element.style.left = (pos.x * widthHalf) + widthHalf + 'px';
+                element.style.top = -(pos.y * heightHalf) + heightHalf + 'px';
+            }
+
+            // คำนวณตำแหน่งป้ายให้ลอยอยู่เหนือโมเดลตามขนาดสเกล ณ ปัจจุบัน
+            mapPos(new THREE.Vector3(-distCenter/2, hLevel1 + 6, 0), lblF1);
+            mapPos(new THREE.Vector3(-distCenter/2 - visualRadius1 - 1, baseH1/2, 0), lblA1);
+            mapPos(new THREE.Vector3(distCenter/2, hLevel2 + 7, 0), lblF2);
+            mapPos(new THREE.Vector3(distCenter/2 + visualRadius2 + 1, baseH2/2, 0), lblA2);
+        }
+
+        // ลูปอนิเมชันสำหรับ 3D
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update(); // อัปเดตเมาส์คอนโทรล
+            updateLabels(); // อัปเดตตำแหน่งป้าย
+            renderer.render(scene, camera); // เรนเดอร์ภาพ
+        }
+        
+        // รองรับการปรับขนาดหน้าจอ (Responsive)
+        window.addEventListener('resize', () => {
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            renderer.setSize(width, height);
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+        });
+        
+        animate();
+        updateLanguage(); // เรียกใช้งานเพื่อตั้งค่าภาษาเริ่มต้น
+
+    </script>
+</body>
+</html>
